@@ -1,0 +1,100 @@
+name: Library Management CI-CD
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: self-hosted
+
+    steps:
+
+      # Step 1: Download GitHub code
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Step 2: Setup Python
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # Step 3: Install dependencies
+      - name: Install Dependencies
+        run: |
+          python3 -m pip install -r requirements.txt
+
+      # Step 4: Run Unit Tests
+      - name: Run Tests
+        run: |
+          python3 -m pytest --cov=app --cov-report=xml
+
+      # Step 5: SonarQube Code Scan
+      - name: SonarQube Scan
+        id: sonar
+        continue-on-error: true
+        uses: SonarSource/sonarqube-scan-action@v5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        with:
+          args: >
+            -Dsonar.projectKey=library-management
+            -Dsonar.qualitygate.wait=true
+
+      # Step 6: Get TRUE or FALSE result
+      - name: Check SonarQube Result
+        id: gate
+        if: always() && steps.sonar.outcome != 'skipped'
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+          SCAN_OUTCOME: ${{ steps.sonar.outcome }}
+        run: |
+          STATUS=$(curl -sS -u "$SONAR_TOKEN:" \
+          "$SONAR_HOST_URL/api/qualitygates/project_status?projectKey=library-management" \
+          | python3 -c \
+          "import json,sys; print(json.load(sys.stdin).get('projectStatus',{}).get('status','ERROR'))")
+
+          if [ "$STATUS" = "OK" ] && [ "$SCAN_OUTCOME" = "success" ]; then
+              RESULT=true
+          else
+              RESULT=false
+          fi
+
+          echo "result=$RESULT" >> $GITHUB_OUTPUT
+
+          echo "## SonarQube Scan Result" >> $GITHUB_STEP_SUMMARY
+          echo "**Quality Gate: $RESULT**" >> $GITHUB_STEP_SUMMARY
+
+          echo "SonarQube Scan Result: $RESULT"
+
+      # Step 7: Deploy only if scan is TRUE
+      - name: Deploy Application
+        if: steps.gate.outputs.result == 'true'
+        run: |
+          mkdir -p /home/ubuntu/library-management
+
+          rsync -av \
+          --exclude='.git/' \
+          --exclude='.venv/' \
+          ./ /home/ubuntu/library-management/
+
+          cd /home/ubuntu/library-management
+
+          .venv/bin/pip install -r requirements.txt
+
+          sudo systemctl restart library-management
+
+          echo "Application deployed successfully!"
+
+      # Step 8: Stop deployment if scan is FALSE
+      - name: Deployment Blocked
+        if: steps.gate.outputs.result == 'false'
+        run: |
+          echo "SonarQube Quality Gate FAILED!"
+          echo "Deployment is stopped."
