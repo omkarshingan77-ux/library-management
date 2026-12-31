@@ -98,3 +98,25 @@ jobs:
         run: |
           echo "SonarQube Quality Gate FAILED!"
           echo "Deployment is stopped."
+
+          - name: Show Success Popup in Terminal
+  if: steps.gate.outputs.result == 'true'
+  run: |
+    echo ""
+    echo "=========================================="
+    echo "       QUALITY GATE PASSED"
+    echo "=========================================="
+    echo " Application is ready for deploy."
+    echo "=========================================="
+    printf '\a'
+
+    - name: Show Failure Popup in Terminal
+  if: always() && steps.gate.outputs.result == 'false'
+  run: |
+    echo ""
+    echo "=========================================="
+    echo "       QUALITY GATE FAILED"
+    echo "=========================================="
+    echo " System is unable to deploy application."
+    echo "=========================================="
+    printf '\a'
