@@ -3,3 +3,8 @@ __pycache__/
 .pytest_cache/
 .coverage
 coverage.xml
+actions-runner/
+.venv/
+__pycache__/
+.pytest_cache/
+coverage.xml
